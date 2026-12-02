@@ -10,9 +10,11 @@ nameOverride: ""
 
 replicas: 1
 
+# Default image is built from ./Dockerfile (Keycloak 26.7.3 + ums-keycloak-posix).
+# Override repository/tag to use stock quay.io/keycloak/keycloak if POSIX SPI is not needed.
 image:
-  repository: quay.io/keycloak/keycloak
-  tag: "26.8.2"
+  repository: cadc-keycloak
+  tag: "26.7.3"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -69,7 +71,7 @@ keycloak:
   hostnameStrict: true
   healthEnabled: false
   metricsEnabled: false
-  # Trust CA PEMs from Secret cadc-ca-cert (create in the release namespace first).
+  # Trust CA PEMs from Secret ca-bundle (create in the release namespace first).
   extraEnv:
     - name: KC_TRUSTSTORE_PATHS
       value: /opt/keycloak/conf/truststores
@@ -120,6 +122,55 @@ auth:
   adminPassword: pw-admin
   existingSecret: ""
 
+# SKAO POSIX / UMS extension (ConfigMaps/Secret + Deployment mounts/env when enabled).
+# Requires the cadc-keycloak image built from ./Dockerfile (ums-keycloak-posix JAR).
+# Provide secrets via secrets.existingSecret, or set secrets.create: true for standalone helm.
+posix:
+  enabled: false
+  # Public base URL for POSIX REST (scheme + path), e.g. https://dev.canfar.net/keycloak.
+  # Leave empty to default from keycloak.hostname.
+  publicBaseUrl: ""
+  realm: master
+  # Optional OIDC issuer → username prefix map string (SPI posix-username-iss-prefixes).
+  posixIssPrefixes: ""
+  # Inclusive lower / exclusive upper bound for allocated POSIX UIDs (and matching private GID).
+  # Must not overlap posix.gidMapping when that feature is enabled.
+  uidRange:
+    min: 10000
+    max: 2000000000
+  # Empty uses the library default standardID for user-mapping capability.
+  userMappingStandardId: ""
+  # Client ids allowed to call /uid and /gid with a client-credentials token.
+  mappingClients:
+    - posix-client
+  # Optional POSIX group name → GID map at /realms/{realm}/posix/gid (off by default).
+  gidMapping:
+    enabled: false
+    min: 2000000000
+    max: 2147483647
+    # Local GMS service IVOID (ivo://authority/path). Required when gidMapping.enabled is true.
+    gmsAuthority: ""
+  # Optional external GMS default-user reservation. Empty reserveUrl skips outbound calls.
+  gms:
+    clientId: ""
+    reserveUrl: ""
+
+# Client / IdP secrets used when posix.enabled (see templates/posix-secret.yaml).
+# Independent of auth.existingSecret (admin password) and realmImport.existingSecret (realm JSON).
+# Prefer secrets.existingSecret (e.g. Vault/ExternalSecret) in production.
+# Chart creates Secret {{ fullname }}-posix when posix.enabled && secrets.create && secrets.existingSecret is empty.
+secrets:
+  create: false
+  existingSecret: ""
+  posixClientSecret: ""
+  oidcExchangeClientSecret: ""
+  # When set, SKAIAM client id/secret are read from this Secret instead of the keys below.
+  skaiamExistingSecret: ""
+  skaiamClientId: ""
+  skaiamClientSecret: ""
+  # Used when posix.gms.reserveUrl is set.
+  gmsClientSecret: ""
+
 # Import realm JSON at startup via --import-realm (mounted at /opt/keycloak/data/import).
 # Existing realms are skipped; see README for overwrite notes and LDAP mapper placement.
 realmImport:
@@ -131,3 +182,17 @@ realmImport:
   # files:
   #   cadc.json: |
   #     { "realm": "cadc", "enabled": true }
+  # UMS master-realm import (SKAIAM IdP + posix/oidc clients) is gated by posix.enabled
+  # (not realmImport.enabled). See templates/configmap-ums-realm.yaml.
+  ums:
+    registrationAllowed: true
+    iamDiscoveryUrl: ""
+    iamAuthorizationUrl: ""
+    iamTokenUrl: ""
+    iamUserInfoUrl: ""
+    iamJwksUrl: ""
+    iamIssuer: ""
+    oidcExchangeRedirectUris: []
+    oidcExchangeWebOrigins: []
+    oidcAgentRedirectUris:
+      - http://localhost:4242/*

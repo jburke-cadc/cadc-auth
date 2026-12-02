@@ -1,6 +1,11 @@
 1. Keycloak has been deployed.
 
-  URL: https://{{ .Values.ingress.hostname }}/
+{{- if .Values.ingress.enabled }}
+  URL: https://{{ .Values.ingress.hostname }}{{ .Values.ingress.path }}
+{{- else }}
+  Ingress is disabled. Port-forward the Service, then open the relative path {{ .Values.keycloak.httpRelativePath }}:
+    kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "keycloak.fullname" . }} 8080:{{ .Values.service.port }}
+{{- end }}
 
 2. Admin console:
 
@@ -9,6 +14,36 @@
   Retrieve the admin password:
     kubectl get secret {{ include "keycloak.secretName" . }} -n {{ .Release.Namespace }} -o jsonpath='{.data.KC_BOOTSTRAP_ADMIN_PASSWORD}' | base64 -d && echo
 
+{{- if .Values.posix.enabled }}
+3. POSIX / UMS is enabled (realm {{ .Values.posix.realm }}).
+
+  Public base URL: {{ include "keycloak.posixPublicBaseUrl" . }}
+  Relative path: {{ .Values.keycloak.httpRelativePath }}
+
+  Client / IdP secret ({{ include "keycloak.posixSecretName" . }}):
+    kubectl get secret {{ include "keycloak.posixSecretName" . }} -n {{ .Release.Namespace }} -o jsonpath='{.data.posix-client-secret}' | base64 -d && echo
+    kubectl get secret {{ include "keycloak.posixSecretName" . }} -n {{ .Release.Namespace }} -o jsonpath='{.data.oidc-exchange-client-secret}' | base64 -d && echo
+
+  SKAIAM credentials Secret: {{ include "keycloak.skaiamSecretName" . }}
+  POSIX mapping endpoints (after import): /realms/{{ .Values.posix.realm }}/posix/uid
+  Optional GID mapping: /realms/{{ .Values.posix.realm }}/posix/gid (when posix.gidMapping.enabled)
+
+{{- if .Values.database.enabled }}
+{{- if not .Values.database.existingSecret }}
+4. Database password (for external PostgreSQL user {{ .Values.database.username }}):
+
+    kubectl get secret {{ include "keycloak.dbSecretName" . }} -n {{ .Release.Namespace }} -o jsonpath='{.data.KC_DB_PASSWORD}' | base64 -d && echo
+{{- end }}
+
+5. Ensure PostgreSQL is reachable at {{ .Values.database.host }}:{{ .Values.database.port }} with database {{ .Values.database.name }} before Keycloak becomes ready.
+{{- else }}
+{{- if eq (include "keycloak.persistence.enabled" .) "true" }}
+4. Database: embedded (dev-file) on PVC {{ include "keycloak.pvcName" . }} ({{ .Values.persistence.mountPath }}). Keep replicas at 1 with ReadWriteOnce.
+{{- else }}
+4. Database: embedded (dev-file) with no persistence; data is lost on pod restart.
+{{- end }}
+{{- end }}
+{{- else }}
 {{- if .Values.database.enabled }}
 {{- if not .Values.database.existingSecret }}
 3. Database password (for external PostgreSQL user {{ .Values.database.username }}):
@@ -22,5 +57,6 @@
 3. Database: Keycloak is using its embedded (dev-file) database on PVC {{ include "keycloak.pvcName" . }} (mounted at {{ .Values.persistence.mountPath }}). Keep replicas at 1 with ReadWriteOnce.
 {{- else }}
 3. Database: Keycloak is using its embedded (dev-file) database with no persistence; data is lost on pod restart. Set persistence.enabled=true, or database.enabled=true for external PostgreSQL.
+{{- end }}
 {{- end }}
 {{- end }}

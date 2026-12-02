@@ -1,9 +1,27 @@
 # Local overlay: ClusterIP + kubectl port-forward (no Traefik ingress).
-#   kubectl -n keycloak port-forward svc/keycloak 8080:80
+#   kubectl -n cadc-auth port-forward svc/keycloak 8080:80
 #   open http://localhost:8080/keycloak
 
 ingress:
   enabled: false
 
 keycloak:
-  hostname: localhost
+  hostname: http://localhost:8080/keycloak
+
+# Optional local POSIX / UMS (requires cadc-keycloak image + secrets).
+# Uncomment and combine with -f keycloak/ums-values.yaml, or enable inline:
+#
+# posix:
+#   enabled: true
+#   publicBaseUrl: http://localhost:8080/keycloak
+#   realm: master
+#
+# secrets:
+#   create: true
+#
+# realmImport:
+#   ums:
+#     oidcAgentRedirectUris:
+#       - http://localhost:4242/*
+#     oidcExchangeRedirectUris:
+#       - http://localhost:8080/*

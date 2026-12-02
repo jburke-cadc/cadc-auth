@@ -1,0 +1,96 @@
+{{- if .Values.posix.enabled }}
+{{/*
+POSIX protocol mappers attached directly to clients.
+
+Must be a JSON array (not an object). Do not pipe through fromJson|toJson:
+Helm fromJson on an array often yields a map, which Keycloak then rejects.
+
+Do not put a custom clientScopes list on the realm import: Keycloak skips
+createDefaultClientScopes() when that field is present, which leaves
+account-console without the roles scope and the Account UI returns 403 on
+GET /account/?userProfileMetadata=true.
+*/}}
+{{- $posixMappers := `[
+            {"name":"posix-username","protocol":"openid-connect","protocolMapper":"oidc-usermodel-attribute-mapper","config":{"user.attribute":"posix.username","claim.name":"posix.username","jsonType.label":"String","id.token.claim":"false","access.token.claim":"true","userinfo.token.claim":"true","introspection.token.claim":"true"}},
+            {"name":"posix-uidNumber","protocol":"openid-connect","protocolMapper":"oidc-usermodel-attribute-mapper","config":{"user.attribute":"posix.uidNumber","claim.name":"posix.uidNumber","jsonType.label":"long","id.token.claim":"false","access.token.claim":"true","userinfo.token.claim":"true","introspection.token.claim":"true"}},
+            {"name":"posix-gidNumber","protocol":"openid-connect","protocolMapper":"oidc-usermodel-attribute-mapper","config":{"user.attribute":"posix.gidNumber","claim.name":"posix.gidNumber","jsonType.label":"long","id.token.claim":"false","access.token.claim":"true","userinfo.token.claim":"true","introspection.token.claim":"true"}},
+            {"name":"posix-homeDirectory","protocol":"openid-connect","protocolMapper":"oidc-usermodel-attribute-mapper","config":{"user.attribute":"posix.homeDirectory","claim.name":"posix.homeDirectory","jsonType.label":"String","id.token.claim":"false","access.token.claim":"true","userinfo.token.claim":"true","introspection.token.claim":"true"}},
+            {"name":"posix-loginShell","protocol":"openid-connect","protocolMapper":"oidc-usermodel-attribute-mapper","config":{"user.attribute":"posix.loginShell","claim.name":"posix.loginShell","jsonType.label":"String","id.token.claim":"false","access.token.claim":"true","userinfo.token.claim":"true","introspection.token.claim":"true"}}
+          ]` -}}
+{{- $ums := .Values.realmImport.ums | default dict }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "keycloak.umsRealmConfigMapName" . }}
+  labels:
+    {{- include "keycloak.labels" . | nindent 4 }}
+data:
+  master-realm.json: |
+    {
+      "realm": "{{ .Values.posix.realm }}",
+      "enabled": true,
+      "registrationAllowed": {{ $ums.registrationAllowed | default true }},
+      "verifyEmail": false,
+      "eventsListeners": ["jboss-logging", "skao-posix"],
+      "components": {
+        "org.keycloak.userprofile.UserProfileProvider": [{
+          "providerId": "declarative-user-profile",
+          "config": {
+            "kc.user.profile.config": [
+              "{\"attributes\":[{\"name\":\"username\",\"displayName\":\"${username}\",\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"validations\":{\"length\":{\"min\":3,\"max\":255},\"username-prohibited-characters\":{},\"up-username-not-idn-homograph\":{}},\"multivalued\":false},{\"name\":\"email\",\"displayName\":\"${email}\",\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"validations\":{\"email\":{},\"length\":{\"max\":255}},\"multivalued\":false},{\"name\":\"firstName\",\"displayName\":\"${firstName}\",\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"multivalued\":false},{\"name\":\"lastName\",\"displayName\":\"${lastName}\",\"permissions\":{\"view\":[\"admin\",\"user\"],\"edit\":[\"admin\",\"user\"]},\"validations\":{\"length\":{\"max\":255},\"person-name-prohibited-characters\":{}},\"multivalued\":false}],\"groups\":[],\"unmanagedAttributePolicy\":\"ADMIN_EDIT\"}"
+            ]
+          }
+        }]
+      },
+      "clients": [
+        {
+          "clientId": "posix-client",
+          "name": "POSIX client",
+          "secret": "${POSIX_CLIENT_SECRET}",
+          "serviceAccountsEnabled": true,
+          "standardFlowEnabled": false,
+          "protocolMappers": {{ $posixMappers }}
+        },
+        {
+          "clientId": "oidc-exchange",
+          "secret": "${OIDC_EXCHANGE_CLIENT_SECRET}",
+          "redirectUris": {{ ($ums.oidcExchangeRedirectUris | default list) | toJson }},
+          "webOrigins": {{ ($ums.oidcExchangeWebOrigins | default list) | toJson }},
+          "attributes": {
+            "standard.token.exchange.enabled": "true",
+            "oauth2.jwt.authorization.grant.enabled": "true",
+            "oauth2.jwt.authorization.grant.idp": "SKAIAM",
+            "oauth2.device.authorization.grant.enabled": "true"
+          },
+          "defaultClientScopes": ["offline_access"],
+          "protocolMappers": {{ $posixMappers }}
+        },
+        {
+          "clientId": "oidc-agent",
+          "publicClient": true,
+          "redirectUris": {{ ($ums.oidcAgentRedirectUris | default list) | toJson }},
+          "protocolMappers": {{ $posixMappers }}
+        }
+      ],
+      "identityProviders": [{
+        "alias": "SKAIAM",
+        "displayName": "SKA IAM",
+        "providerId": "oidc",
+        "enabled": true,
+        "config": {
+          "clientId": "${SKAIAM_CLIENT_ID}",
+          "clientSecret": "${SKAIAM_CLIENT_SECRET}",
+          "discoveryUrl": "{{ $ums.iamDiscoveryUrl | default "" }}",
+          "authorizationUrl": "{{ $ums.iamAuthorizationUrl | default "" }}",
+          "tokenUrl": "{{ $ums.iamTokenUrl | default "" }}",
+          "userInfoUrl": "{{ $ums.iamUserInfoUrl | default "" }}",
+          "jwksUrl": "{{ $ums.iamJwksUrl | default "" }}",
+          "issuer": "{{ $ums.iamIssuer | default "" }}",
+          "defaultScope": "openid profile email",
+          "syncMode": "IMPORT",
+          "useJwksUrl": "true",
+          "jwtAuthorizationGrantEnabled": "true"
+        }
+      }]
+    }
+{{- end }}

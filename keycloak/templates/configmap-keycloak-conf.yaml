@@ -1,0 +1,48 @@
+{{- if .Values.posix.enabled }}
+{{- $uidMin := int64 .Values.posix.uidRange.min }}
+{{- $uidMax := int64 .Values.posix.uidRange.max }}
+{{- $gid := .Values.posix.gidMapping | default dict }}
+{{- $gidMin := int64 ($gid.min | default 2000000000) }}
+{{- $gidMax := int64 ($gid.max | default 2147483647) }}
+{{- if and (lt $uidMin $gidMax) (lt $gidMin $uidMax) }}
+{{- fail (printf "posix.uidRange [%d,%d) overlaps posix.gidMapping [%d,%d); set uidRange.max <= gidMapping.min or gidMapping.max <= uidRange.min" $uidMin $uidMax $gidMin $gidMax) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "keycloak.keycloakConfConfigMapName" . }}
+  labels:
+    {{- include "keycloak.labels" . | nindent 4 }}
+data:
+  keycloak.conf: |
+    http-relative-path={{ .Values.keycloak.httpRelativePath }}
+    hostname={{ .Values.keycloak.hostname }}
+    hostname-strict={{ .Values.keycloak.hostnameStrict }}
+    proxy-headers={{ .Values.keycloak.proxyHeaders }}
+    spi-realm-restapi-extension-posix-public-base-url={{ include "keycloak.posixPublicBaseUrl" . }}
+    spi-realm-restapi-extension-posix-realm={{ .Values.posix.realm }}
+    spi-realm-restapi-extension-posix-mapping-clients={{ join "," (.Values.posix.mappingClients | default (list "posix-client")) }}
+    {{- with .Values.posix.userMappingStandardId }}
+    spi-realm-restapi-extension-posix-user-mapping-standard-id={{ . }}
+    {{- end }}
+    {{- if and .Values.posix.gidMapping .Values.posix.gidMapping.enabled }}
+    spi-realm-restapi-extension-posix-gid-mapping-enabled=true
+    {{- /* int64: Helm floats large YAML numbers and would render 2e+09 */}}
+    spi-events-listener--skao-posix--posix-gid-min={{ int64 .Values.posix.gidMapping.min }}
+    spi-events-listener--skao-posix--posix-gid-max={{ int64 .Values.posix.gidMapping.max }}
+    spi-realm-restapi-extension-posix-gid-mapping-gms-authority={{ required "posix.gidMapping.gmsAuthority is required when posix.gidMapping.enabled is true (only this primary GMS authority is supported; group URIs with any other IVOA authority are rejected)" .Values.posix.gidMapping.gmsAuthority }}
+    {{- end }}
+    {{- $gms := .Values.posix.gms | default dict }}
+    {{- with $gms.reserveUrl }}
+    spi-events-listener--skao-posix--posix-gms-client-id={{ $gms.clientId }}
+    spi-events-listener--skao-posix--posix-gms-reserve-url={{ . }}
+    {{- end }}
+    spi-events-listener--skao-posix--enabled=true
+    {{- /* int64: Helm floats large YAML numbers and would render 2e+09 */}}
+    spi-events-listener--skao-posix--posix-uid-min={{ int64 .Values.posix.uidRange.min }}
+    spi-events-listener--skao-posix--posix-uid-max={{ int64 .Values.posix.uidRange.max }}
+    spi-events-listener--skao-posix--posix-users-home=/home
+    spi-events-listener--skao-posix--posix-home-template={usersHome}/{username}
+    spi-events-listener--skao-posix--posix-login-shell=/bin/nologin
+    spi-events-listener--skao-posix--posix-username-iss-prefixes={{ .Values.posix.posixIssPrefixes }}
+{{- end }}

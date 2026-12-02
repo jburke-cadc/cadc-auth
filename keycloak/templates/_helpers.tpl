@@ -129,3 +129,57 @@ PersistentVolumeClaim name for embedded Keycloak data.
 {{- printf "%s-data" (include "keycloak.fullname" .) -}}
 {{- end -}}
 {{- end }}
+
+{{/*
+Whether POSIX / UMS features are enabled.
+*/}}
+{{- define "keycloak.posix.enabled" -}}
+{{- .Values.posix.enabled -}}
+{{- end }}
+
+{{/*
+Secret name for POSIX / OIDC / GMS client credentials.
+*/}}
+{{- define "keycloak.posixSecretName" -}}
+{{- if .Values.secrets.existingSecret -}}
+{{- .Values.secrets.existingSecret -}}
+{{- else -}}
+{{- printf "%s-posix" (include "keycloak.fullname" .) -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Secret name for SKAIAM IdP client credentials.
+*/}}
+{{- define "keycloak.skaiamSecretName" -}}
+{{- if .Values.secrets.skaiamExistingSecret -}}
+{{- .Values.secrets.skaiamExistingSecret -}}
+{{- else -}}
+{{- include "keycloak.posixSecretName" . -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+ConfigMap name for keycloak.conf (POSIX SPI settings).
+*/}}
+{{- define "keycloak.keycloakConfConfigMapName" -}}
+{{- printf "%s-keycloak-conf" (include "keycloak.fullname" .) -}}
+{{- end }}
+
+{{/*
+ConfigMap name for UMS master-realm import.
+*/}}
+{{- define "keycloak.umsRealmConfigMapName" -}}
+{{- printf "%s-ums-realm" (include "keycloak.fullname" .) -}}
+{{- end }}
+
+{{/*
+Public base URL for POSIX REST; falls back to keycloak.hostname when unset.
+*/}}
+{{- define "keycloak.posixPublicBaseUrl" -}}
+{{- if .Values.posix.publicBaseUrl -}}
+{{- .Values.posix.publicBaseUrl -}}
+{{- else -}}
+{{- .Values.keycloak.hostname -}}
+{{- end -}}
+{{- end }}

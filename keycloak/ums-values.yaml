@@ -1,0 +1,62 @@
+# Overlay: enable SKAO POSIX / UMS (SPI + master realm import).
+#
+# Prerequisites:
+#   1. Build/load cadc-keycloak:26.7.3 (see README "Build the image")
+#   2. CA Secret ca-bundle in the release namespace (if using default truststore mounts)
+#   3. Either secrets.create: true (standalone) or secrets.existingSecret with keys:
+#        posix-client-secret, oidc-exchange-client-secret,
+#        skaiam-client-id, skaiam-client-secret
+#        (+ gms-client-secret when posix.gms.reserveUrl is set)
+#
+# Example:
+#   helm upgrade --install keycloak ./keycloak \
+#     --namespace cadc-auth \
+#     -f keycloak/ums-values.yaml
+
+posix:
+  enabled: true
+  publicBaseUrl: https://dev.canfar.net/keycloak
+  realm: master
+  posixIssPrefixes: ""
+  uidRange:
+    min: 10000
+    max: 2000000000
+  mappingClients:
+    - posix-client
+  gidMapping:
+    enabled: false
+    min: 2000000000
+    max: 2147483647
+    gmsAuthority: ""
+  gms:
+    clientId: ""
+    reserveUrl: ""
+
+# Standalone: chart creates *-posix Secret (empty IdP id/secret values are stored as empty;
+# set skaiamClientId/skaiamClientSecret or use existingSecret / skaiamExistingSecret).
+secrets:
+  create: true
+  existingSecret: ""
+  posixClientSecret: ""
+  oidcExchangeClientSecret: ""
+  skaiamExistingSecret: ""
+  skaiamClientId: ""
+  skaiamClientSecret: ""
+  gmsClientSecret: ""
+
+# Do not set realmImport.enabled: true with this overlay (directory mount shadows UMS file).
+realmImport:
+  enabled: false
+  ums:
+    registrationAllowed: true
+    # Fill with your SKA IAM / INDIGO IAM endpoints:
+    iamDiscoveryUrl: ""
+    iamAuthorizationUrl: ""
+    iamTokenUrl: ""
+    iamUserInfoUrl: ""
+    iamJwksUrl: ""
+    iamIssuer: ""
+    oidcExchangeRedirectUris: []
+    oidcExchangeWebOrigins: []
+    oidcAgentRedirectUris:
+      - http://localhost:4242/*

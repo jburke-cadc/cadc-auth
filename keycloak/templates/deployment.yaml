@@ -1,3 +1,6 @@
+{{- if and .Values.posix.enabled (not .Values.secrets.create) (not .Values.secrets.existingSecret) }}
+{{- fail "posix.enabled requires secrets.create=true (standalone) or secrets.existingSecret (bring-your-own Secret)" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -48,7 +51,8 @@ spec:
               type: RuntimeDefault
           args:
             - start
-            {{- if .Values.realmImport.enabled }}
+            - --optimized
+            {{- if or .Values.posix.enabled .Values.realmImport.enabled }}
             - --import-realm
             {{- end }}
           env:
@@ -110,6 +114,35 @@ spec:
                 secretKeyRef:
                   name: {{ include "keycloak.secretName" . }}
                   key: KC_BOOTSTRAP_ADMIN_PASSWORD
+            {{- if .Values.posix.enabled }}
+            - name: POSIX_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "keycloak.posixSecretName" . }}
+                  key: posix-client-secret
+            - name: OIDC_EXCHANGE_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "keycloak.posixSecretName" . }}
+                  key: oidc-exchange-client-secret
+            - name: SKAIAM_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "keycloak.skaiamSecretName" . }}
+                  key: skaiam-client-id
+            - name: SKAIAM_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "keycloak.skaiamSecretName" . }}
+                  key: skaiam-client-secret
+            {{- if (.Values.posix.gms).reserveUrl }}
+            - name: KC_SPI_EVENTS_LISTENER__SKAO_POSIX__POSIX_GMS_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "keycloak.posixSecretName" . }}
+                  key: gms-client-secret
+            {{- end }}
+            {{- end }}
             {{- with .Values.keycloak.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -147,11 +180,21 @@ spec:
           {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-          {{- if or (eq (include "keycloak.persistence.enabled" .) "true") .Values.realmImport.enabled .Values.keycloak.extraVolumeMounts }}
+          {{- if or (eq (include "keycloak.persistence.enabled" .) "true") .Values.posix.enabled .Values.realmImport.enabled .Values.keycloak.extraVolumeMounts }}
           volumeMounts:
             {{- if eq (include "keycloak.persistence.enabled" .) "true" }}
             - name: data
               mountPath: {{ .Values.persistence.mountPath }}
+            {{- end }}
+            {{- if .Values.posix.enabled }}
+            - name: keycloak-conf
+              mountPath: /opt/keycloak/conf/keycloak.conf
+              subPath: keycloak.conf
+              readOnly: true
+            - name: ums-realm-import
+              mountPath: {{ printf "%s/import/master-realm.json" .Values.persistence.mountPath }}
+              subPath: master-realm.json
+              readOnly: true
             {{- end }}
             {{- if .Values.realmImport.enabled }}
             - name: realm-import
@@ -170,12 +213,20 @@ spec:
             - {{ $extraHost.hostname }}
         {{- end }}
       {{- end }}
-      {{- if or (eq (include "keycloak.persistence.enabled" .) "true") .Values.realmImport.enabled .Values.keycloak.extraVolumes }}
+      {{- if or (eq (include "keycloak.persistence.enabled" .) "true") .Values.posix.enabled .Values.realmImport.enabled .Values.keycloak.extraVolumes }}
       volumes:
         {{- if eq (include "keycloak.persistence.enabled" .) "true" }}
         - name: data
           persistentVolumeClaim:
             claimName: {{ include "keycloak.pvcName" . }}
+        {{- end }}
+        {{- if .Values.posix.enabled }}
+        - name: keycloak-conf
+          configMap:
+            name: {{ include "keycloak.keycloakConfConfigMapName" . }}
+        - name: ums-realm-import
+          configMap:
+            name: {{ include "keycloak.umsRealmConfigMapName" . }}
         {{- end }}
         {{- if .Values.realmImport.enabled }}
         - name: realm-import
