@@ -29,9 +29,12 @@ spec:
         {{- end }}
     spec:
       serviceAccountName: {{ include "keycloak.serviceAccountName" . }}
-      {{- if eq (include "keycloak.persistence.enabled" .) "true" }}
+      {{- if hasKey .Values.serviceAccount "automountServiceAccountToken" }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      {{- end }}
+      {{- with .Values.podSecurityContext }}
       securityContext:
-        fsGroup: 1000
+        {{- toYaml . | nindent 8 }}
       {{- end }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
@@ -41,14 +44,10 @@ spec:
         - name: keycloak
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- with .Values.securityContext }}
           securityContext:
-            runAsNonRoot: true
-            allowPrivilegeEscalation: false
-            capabilities:
-              drop:
-                - ALL
-            seccompProfile:
-              type: RuntimeDefault
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
           args:
             - start
             - --optimized
@@ -143,6 +142,10 @@ spec:
                   key: gms-client-secret
             {{- end }}
             {{- end }}
+            {{- if .Values.truststore.enabled }}
+            - name: KC_TRUSTSTORE_PATHS
+              value: {{ .Values.truststore.mountPath | quote }}
+            {{- end }}
             {{- with .Values.keycloak.extraEnv }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
@@ -180,11 +183,16 @@ spec:
           {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
-          {{- if or (eq (include "keycloak.persistence.enabled" .) "true") .Values.posix.enabled .Values.realmImport.enabled .Values.keycloak.extraVolumeMounts }}
+          {{- if or (eq (include "keycloak.persistence.enabled" .) "true") .Values.posix.enabled .Values.realmImport.enabled .Values.truststore.enabled .Values.keycloak.extraVolumeMounts }}
           volumeMounts:
             {{- if eq (include "keycloak.persistence.enabled" .) "true" }}
             - name: data
               mountPath: {{ .Values.persistence.mountPath }}
+            {{- end }}
+            {{- if .Values.truststore.enabled }}
+            - name: truststore
+              mountPath: {{ .Values.truststore.mountPath }}
+              readOnly: true
             {{- end }}
             {{- if .Values.posix.enabled }}
             - name: keycloak-conf
@@ -213,12 +221,17 @@ spec:
             - {{ $extraHost.hostname }}
         {{- end }}
       {{- end }}
-      {{- if or (eq (include "keycloak.persistence.enabled" .) "true") .Values.posix.enabled .Values.realmImport.enabled .Values.keycloak.extraVolumes }}
+      {{- if or (eq (include "keycloak.persistence.enabled" .) "true") .Values.posix.enabled .Values.realmImport.enabled .Values.truststore.enabled .Values.keycloak.extraVolumes }}
       volumes:
         {{- if eq (include "keycloak.persistence.enabled" .) "true" }}
         - name: data
           persistentVolumeClaim:
             claimName: {{ include "keycloak.pvcName" . }}
+        {{- end }}
+        {{- if .Values.truststore.enabled }}
+        - name: truststore
+          secret:
+            secretName: {{ required "truststore.secretName is required when truststore.enabled is true" .Values.truststore.secretName }}
         {{- end }}
         {{- if .Values.posix.enabled }}
         - name: keycloak-conf

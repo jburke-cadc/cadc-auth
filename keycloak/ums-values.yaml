@@ -2,7 +2,7 @@
 #
 # Prerequisites:
 #   1. Build/load cadc-keycloak:26.7.3 (see README "Build the image")
-#   2. CA Secret ca-bundle in the release namespace (if using default truststore mounts)
+#   2. CA Secret ca-bundle in the release namespace (if truststore.enabled is set to true)
 #   3. Either secrets.create: true (standalone) or secrets.existingSecret with keys:
 #        posix-client-secret, oidc-exchange-client-secret,
 #        skaiam-client-id, skaiam-client-secret

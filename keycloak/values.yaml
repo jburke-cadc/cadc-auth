@@ -20,9 +20,67 @@ image:
 imagePullSecrets: []
 
 serviceAccount:
-  create: false
-  name: ""
+  # Specifies whether a service account should be created
+  create: true
+  # Automatically mount a ServiceAccount's API credentials
+  automountServiceAccountToken: false
+  # Annotations to add to the service account
   annotations: {}
+  # The name of the service account to use.
+  # If not set and create is true, a name is generated using the fullname template
+  name: ""
+
+# Security context for the pod
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+
+# Security context for the container
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+  seccompProfile:
+    type: RuntimeDefault
+
+# Network policy to restrict traffic to/from Keycloak pods
+networkPolicy:
+  enabled: false
+  annotations: {}
+  ingress:
+    - ports:
+        - port: 8080
+          protocol: TCP
+        - port: 9000
+          protocol: TCP
+  egress:
+    # Allow DNS resolution
+    - ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+    # Allow HTTPS/HTTP outbound (for OIDC IdPs, GMS, external services)
+    - ports:
+        - port: 443
+          protocol: TCP
+        - port: 80
+          protocol: TCP
+    # Allow LDAP / LDAPS outbound
+    - ports:
+        - port: 389
+          protocol: TCP
+        - port: 636
+          protocol: TCP
+    # Allow PostgreSQL database outbound
+    - ports:
+        - port: 5432
+          protocol: TCP
+  extraIngress: []
+  extraEgress: []
 
 podAnnotations: {}
 podLabels: {}
@@ -71,24 +129,22 @@ keycloak:
   hostnameStrict: true
   healthEnabled: false
   metricsEnabled: false
-  # Trust CA PEMs from Secret ca-bundle (create in the release namespace first).
-  extraEnv:
-    - name: KC_TRUSTSTORE_PATHS
-      value: /opt/keycloak/conf/truststores
+  extraEnv: []
   extraEnvFrom: []
-  extraVolumes:
-    - name: ca-bundle
-      secret:
-        secretName: ca-bundle
-  extraVolumeMounts:
-    - name: ca-bundle
-      mountPath: /opt/keycloak/conf/truststores
-      readOnly: true
+  extraVolumes: []
+  extraVolumeMounts: []
   # LDAP hosts used by the existing CADC ac deployments; keep if cluster DNS
   # does not resolve quokka.
   extraHosts:
     - hostname: quokka.canfar.internal
-      ip: 206.12.48.218    
+      ip: 206.12.48.218
+
+# Truststore configuration (e.g. for custom CA certificates / LDAP / outbound TLS).
+# When enabled, mounts the specified Secret containing *.pem certificates and sets KC_TRUSTSTORE_PATHS.
+truststore:
+  enabled: false
+  secretName: ca-bundle
+  mountPath: /opt/keycloak/conf/truststores
 
 # Persist the embedded (dev-file) database under /opt/keycloak/data.
 # Ignored when database.enabled is true (external PostgreSQL).
@@ -112,14 +168,14 @@ database:
   port: 5432
   name: auth
   username: admin
-  password: pw-admin
+  password: ""
   schema: keycloak
   existingSecret: ""
   existingSecretKey: password
 
 auth:
   adminUser: admin
-  adminPassword: pw-admin
+  adminPassword: ""
   existingSecret: ""
 
 # SKAO POSIX / UMS extension (ConfigMaps/Secret + Deployment mounts/env when enabled).

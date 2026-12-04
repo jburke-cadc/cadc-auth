@@ -120,7 +120,16 @@ LDAP User Federation and attribute mappers belong in the realm JSON (not Helm `K
 
 ### Truststore (LDAP / outbound TLS)
 
-Defaults mount CA PEMs from Secret `ca-bundle` at `/opt/keycloak/conf/truststores` and set `KC_TRUSTSTORE_PATHS` to that directory. Create the Secret in the release namespace before install (chart does not create it):
+To load custom CA PEMs, configure `truststore.enabled: true` and specify a Secret name (defaults to `ca-bundle`). The chart mounts the certificates at `/opt/keycloak/conf/truststores` and sets `KC_TRUSTSTORE_PATHS` to that directory:
+
+```yaml
+truststore:
+  enabled: true
+  secretName: ca-bundle
+  mountPath: /opt/keycloak/conf/truststores
+```
+
+Create the Secret in the release namespace before install (chart does not create it):
 
 ```bash
 kubectl create secret generic ca-bundle \
@@ -128,7 +137,7 @@ kubectl create secret generic ca-bundle \
   -n cadc-auth
 ```
 
-Any `*.pem` / cert keys in the Secret are loaded. For LDAPS, set the LDAP provider **Use Truststore SPI** to `ldapsOnly` (or always). Override via `keycloak.extraEnv`, `keycloak.extraVolumes`, and `keycloak.extraVolumeMounts` if needed.
+Any `*.pem` / cert keys in the Secret are loaded. For LDAPS, set the LDAP provider **Use Truststore SPI** to `ldapsOnly` (or always). Custom arbitrary volumes and env vars can still be passed via `keycloak.extraEnv`, `keycloak.extraVolumes`, and `keycloak.extraVolumeMounts`.
 
 ## Embedded database persistence
 
@@ -173,7 +182,7 @@ Values under `posix`, `secrets`, and `realmImport.ums` configure the SKAO POSIX 
 ### Quick start with the overlay
 
 1. Build and load/push `cadc-keycloak:26.7.3` (see [Build the image](#build-the-image)).
-2. Ensure CA Secret `ca-bundle` exists if you keep the default truststore mounts.
+2. Ensure CA Secret `ca-bundle` exists if you enable `truststore.enabled: true`.
 3. Fill SKAIAM / IAM URLs and client credentials in [`ums-values.yaml`](ums-values.yaml) (or point `secrets.existingSecret` at a Vault-managed Secret).
 4. Install:
 
@@ -210,7 +219,7 @@ Compared with the SKA `ums` chart: SPI settings are under `posix.*` (not `keyclo
 ### Secrets and CA
 
 ```bash
-# Truststore CA (default chart mounts)
+# Truststore CA (when truststore.enabled: true)
 kubectl create secret generic ca-bundle \
   --from-file=ca-bundle.pem=./your-ca.pem \
   -n cadc-auth
@@ -249,9 +258,12 @@ Further SKA UMS behaviour (GID mapping, SKAIAM setup, token claims) is documente
 | `database.host` | `postgresql` | External PostgreSQL hostname; required when `database.enabled` is true |
 | `keycloak.hostname` | `https://dev.canfar.net/keycloak` | Keycloak public hostname URL |
 | `keycloak.proxyHeaders` | `xforwarded` | Reverse proxy header mode |
-| `keycloak.extraEnv` | `KC_TRUSTSTORE_PATHS` | Extra container env (default points at truststore mount) |
-| `keycloak.extraVolumes` | `ca-bundle` Secret | Extra pod volumes |
-| `keycloak.extraVolumeMounts` | `/opt/keycloak/conf/truststores` | Extra container volume mounts |
+| `keycloak.extraEnv` | `[]` | Extra container environment variables |
+| `keycloak.extraVolumes` | `[]` | Extra pod volumes |
+| `keycloak.extraVolumeMounts` | `[]` | Extra container volume mounts |
+| `truststore.enabled` | `false` | Enable mounting custom CA truststore secret |
+| `truststore.secretName` | `ca-bundle` | Secret containing CA PEM files |
+| `truststore.mountPath` | `/opt/keycloak/conf/truststores` | Mount path for CA PEM files |
 | `posix.enabled` | `false` | Render POSIX keycloak.conf + UMS realm ConfigMaps |
 | `posix.publicBaseUrl` | `""` | Public base URL for POSIX REST |
 | `posix.realm` | `master` | Realm name for POSIX SPI / UMS import |
@@ -293,7 +305,7 @@ Manual equivalents:
 ```bash
 helm lint ./keycloak
 
-# Baseline: no POSIX resources; PVC + Traefik + truststore retained
+# Baseline: no POSIX resources; PVC + Traefik + ServiceAccount retained
 helm template keycloak ./keycloak
 helm template keycloak ./keycloak | rg 'posix-client-secret|keycloak-conf|SKAIAM' || echo none
 
