@@ -11,8 +11,8 @@ nameOverride: ""
 replicas: 1
 
 image:
-  repository: quay.io/keycloak/keycloak
-  tag: "26.8.2"
+  repository: cadc-keycloak
+  tag: "26.7.3"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -69,7 +69,7 @@ keycloak:
   hostnameStrict: true
   healthEnabled: false
   metricsEnabled: false
-  # Trust CA PEMs from Secret cadc-ca-cert (create in the release namespace first).
+  # Trust CA PEMs from Secret ca-bundle (create in the release namespace first).
   extraEnv:
     - name: KC_TRUSTSTORE_PATHS
       value: /opt/keycloak/conf/truststores
@@ -78,10 +78,17 @@ keycloak:
     - name: ca-bundle
       secret:
         secretName: ca-bundle
+    - name: keycloak-conf
+      configMap:
+        name: keycloak-conf
   extraVolumeMounts:
     - name: ca-bundle
       mountPath: /opt/keycloak/conf/truststores
       readOnly: true
+    - name: keycloak-conf
+      mountPath: /opt/keycloak/conf/keycloak.conf
+      subPath: keycloak.conf
+      readOnly: true  
   # LDAP hosts used by the existing CADC ac deployments; keep if cluster DNS
   # does not resolve quokka.
   extraHosts:
